@@ -1,0 +1,199 @@
+document.addEventListener("DOMContentLoaded", () => {
+  const config = window.WEDDING_CONFIG || {};
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+
+  // Apply editable text from config.js.
+  $$('[data-config]').forEach((element) => {
+    const key = element.dataset.config;
+    if (typeof config[key] === "string") element.textContent = config[key];
+  });
+
+  // Set title and wedding details.
+  if (config.groomName && config.brideName) {
+    document.title = `${config.groomName} & ${config.brideName} | Wedding Invitation`;
+  }
+  const timeLabel = $("#weddingTimeLabel");
+  if (timeLabel && config.time) timeLabel.textContent = config.time;
+  const dateLabel = $("#weddingDateLabel");
+  if (dateLabel && config.dateLabel) dateLabel.textContent = config.dateLabel;
+
+  // Google Maps: both the external button and embedded map use the configured venue address.
+  const venueAddress = config.venueAddress || [config.venueName, config.venueCity].filter(Boolean).join(", ");
+  const encodedAddress = encodeURIComponent(venueAddress);
+  const mapsButton = $("#mapsButton");
+  const venueMap = $("#venueMap");
+  if (mapsButton) mapsButton.href = `https://www.google.com/maps/search/?api=1&query=${encodedAddress}`;
+  if (venueMap) venueMap.src = `https://maps.google.com/maps?q=${encodedAddress}&z=15&output=embed`;
+
+  // Helpers for smooth page-to-page transitions.
+  function goToPage(id) {
+    const target = document.getElementById(id);
+    if (!target) return;
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // The monogram on the front seal is intentionally fixed to H & Y.
+
+  // One tap opens the silk envelope; after the full animation, go directly to page 2.
+  const cover = $("#cover");
+  const openButton = $("#openInvitation");
+  if (cover && openButton) {
+    openButton.addEventListener("click", () => {
+      if (cover.classList.contains("is-opening")) return;
+      cover.classList.add("is-opening");
+      openButton.disabled = true;
+      openButton.setAttribute("aria-label", "Ouverture de l'invitation en cours");
+      const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      // Let the seal rise and all four satin folds open before revealing page 2.
+      // The inside parchment remains visible briefly, then the page scrolls into view.
+      window.setTimeout(() => goToPage("bismillahPage"), prefersReducedMotion ? 250 : 2850);
+    });
+  }
+
+  // Continue buttons between all pages.
+  $$("[data-next]").forEach((button) => {
+    button.addEventListener("click", () => goToPage(button.dataset.next));
+  });
+
+  // Countdown uses the local time of the visitor's device.
+  function parseWeddingDate() {
+    if (!config.weddingDateISO) return null;
+    const parsed = new Date(config.weddingDateISO);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+
+  const weddingDate = parseWeddingDate();
+  const countdownEls = {
+    days: $("#days"),
+    hours: $("#hours"),
+    minutes: $("#minutes"),
+    seconds: $("#seconds")
+  };
+  const countdownNote = $("#countdownNote");
+
+  if (weddingDate && Object.values(countdownEls).every(Boolean)) {
+    const weekdayEl = $("#weddingWeekday");
+    if (weekdayEl) {
+      weekdayEl.textContent = new Intl.DateTimeFormat("fr-FR", { weekday: "long" }).format(weddingDate).toUpperCase();
+    }
+
+    function updateCountdown() {
+      const difference = weddingDate.getTime() - Date.now();
+      if (difference <= 0) {
+        Object.values(countdownEls).forEach((element) => element.textContent = "00");
+        if (countdownNote) countdownNote.textContent = "Le grand jour est arrivé !";
+        return;
+      }
+      const days = Math.floor(difference / 86400000);
+      const hours = Math.floor((difference % 86400000) / 3600000);
+      const minutes = Math.floor((difference % 3600000) / 60000);
+      const seconds = Math.floor((difference % 60000) / 1000);
+      countdownEls.days.textContent = String(days).padStart(2, "0");
+      countdownEls.hours.textContent = String(hours).padStart(2, "0");
+      countdownEls.minutes.textContent = String(minutes).padStart(2, "0");
+      countdownEls.seconds.textContent = String(seconds).padStart(2, "0");
+    }
+    updateCountdown();
+    window.setInterval(updateCountdown, 1000);
+  } else if (countdownNote) {
+    countdownNote.textContent = "Veuillez vérifier la date dans config.js.";
+  }
+
+  // Reveal sections as they enter the viewport.
+  const revealItems = $$(".reveal");
+  if ("IntersectionObserver" in window) {
+    const revealObserver = new IntersectionObserver((entries, observer) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-visible");
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.13 });
+    revealItems.forEach((item) => revealObserver.observe(item));
+  } else {
+    revealItems.forEach((item) => item.classList.add("is-visible"));
+  }
+
+  // Reading progress indicator.
+  const progressBar = $("#pageProgressBar");
+  let progressTicking = false;
+  function updateProgress() {
+    if (!progressBar || progressTicking) return;
+    progressTicking = true;
+    window.requestAnimationFrame(() => {
+      const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+      const percent = scrollable > 0 ? (window.scrollY / scrollable) * 100 : 0;
+      progressBar.style.width = `${Math.min(100, Math.max(0, percent))}%`;
+      progressTicking = false;
+    });
+  }
+  window.addEventListener("scroll", updateProgress, { passive: true });
+  updateProgress();
+
+  // RSVP popup. A blank endpoint is deliberately not presented as a sent RSVP.
+  const rsvpForm = $("#rsvpForm");
+  const dialog = $("#rsvpDialog");
+  const dialogTitle = $("#dialogTitle");
+  const dialogMessage = $("#dialogMessage");
+  const closeDialog = () => {
+    if (dialog && typeof dialog.close === "function" && dialog.open) dialog.close();
+  };
+  $("#closeDialog")?.addEventListener("click", closeDialog);
+  $("#dialogOk")?.addEventListener("click", closeDialog);
+  dialog?.addEventListener("click", (event) => {
+    if (event.target === dialog) closeDialog();
+  });
+
+  function showDialog(title, message) {
+    if (!dialog) return;
+    if (dialogTitle) dialogTitle.textContent = title;
+    if (dialogMessage) dialogMessage.textContent = message;
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else window.alert(`${title}\n\n${message}`);
+  }
+
+  if (rsvpForm) {
+    rsvpForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!rsvpForm.reportValidity()) return;
+
+      const formData = new FormData(rsvpForm);
+      const payload = {
+        name: String(formData.get("guestName") || "").trim(),
+        attendance: String(formData.get("attendance") || ""),
+        message: String(formData.get("guestMessage") || "").trim(),
+        submittedAt: new Date().toISOString()
+      };
+
+      if (!config.rsvpEndpoint) {
+        showDialog(
+          "Merci pour votre réponse !",
+          "Le formulaire visuel fonctionne, mais les réponses ne sont pas encore envoyées aux mariés. Il faudra connecter une destination gratuite (par exemple Google Sheets via Apps Script) pour les recevoir."
+        );
+        return;
+      }
+
+      const submitButton = $(".submit-rsvp", rsvpForm);
+      if (submitButton) submitButton.disabled = true;
+      try {
+        await fetch(config.rsvpEndpoint, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(payload)
+        });
+        showDialog("Merci !", "Votre réponse a été transmise au service de confirmation.");
+        rsvpForm.reset();
+      } catch (error) {
+        console.error("RSVP submission failed:", error);
+        showDialog("Envoi impossible", "La réponse n'a pas pu être transmise. Veuillez réessayer ou contacter les mariés.");
+      } finally {
+        if (submitButton) submitButton.disabled = false;
+      }
+    });
+  }
+
+  console.log("Wedding invitation ready.");
+});
