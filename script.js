@@ -33,22 +33,43 @@ document.addEventListener("DOMContentLoaded", () => {
     target.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  // The monogram on the front seal is intentionally fixed to H & Y.
-
-  // One tap opens the silk envelope; after the full animation, go directly to page 2.
+  // PAGE 1 : enveloppe 3D (cover3d.js). Un tap sur le médaillon ouvre l'enveloppe,
+  // puis la page 2 apparaît automatiquement. Si WebGL est indisponible, un repli simple est utilisé.
   const cover = $("#cover");
   const openButton = $("#openInvitation");
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const cover3d = window.Cover3D && cover ? window.Cover3D.create(cover, config) : null;
+  window.weddingCover = cover3d;
+  if (cover && !cover3d) cover.classList.add("no-3d");
+
+  function resetCover() {
+    if (!cover || !cover.classList.contains("is-opening")) return;
+    cover.classList.remove("is-opening");
+    if (cover3d) cover3d.reset();
+    if (openButton) {
+      openButton.disabled = false;
+      openButton.setAttribute("aria-label", "Ouvrir l'invitation");
+    }
+  }
+
   if (cover && openButton) {
     openButton.addEventListener("click", () => {
       if (cover.classList.contains("is-opening")) return;
       cover.classList.add("is-opening");
       openButton.disabled = true;
       openButton.setAttribute("aria-label", "Ouverture de l'invitation en cours");
-      const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      // Let the seal rise and all four satin folds open before revealing page 2.
-      // The inside parchment remains visible briefly, then the page scrolls into view.
-      window.setTimeout(() => goToPage("bismillahPage"), prefersReducedMotion ? 250 : 2850);
+      if (cover3d && !reducedMotion) cover3d.open(() => goToPage("bismillahPage"));
+      else window.setTimeout(() => goToPage("bismillahPage"), reducedMotion ? 350 : 800);
     });
+
+    // Quand on remonte tout en haut, l'enveloppe est de nouveau fermée, prête à être rouverte.
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver((entries) => {
+        if (entries[0].intersectionRatio < 0.15) window.setTimeout(() => {
+          if (cover.getBoundingClientRect().bottom < window.innerHeight * 0.2) resetCover();
+        }, 600);
+      }, { threshold: [0, 0.05, 0.1, 0.15, 0.3] }).observe(cover);
+    }
   }
 
   // Continue buttons between all pages.
